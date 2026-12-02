@@ -1,0 +1,50 @@
+/*
+ * Kernel-side event trace of the TCP sender that serves HTTP/2 (port $1).
+ *
+ * The congestion controller of a TCP connection runs in the kernel, so its state
+ * is read from stable tracepoints rather than from the web server:
+ *
+ *   tcp:tcp_probe            fired per incoming ACK on an established socket
+ *                            (tcp_rcv_established): snd_cwnd in segments,
+ *                            ssthresh, smoothed RTT in microseconds
+ *                            (tp->srtt_us >> 3), bytes sent but unacknowledged
+ *                            (snd_nxt - snd_una, modulo 2^32), peer receive
+ *                            window and the socket cookie
+ *   tcp:tcp_cong_state_set   transitions of the congestion state machine
+ *                            (0 Open, 1 Disorder, 2 CWR, 3 Recovery, 4 Loss)
+ *   tcp:tcp_retransmit_skb   every retransmitted segment
+ *   sock:inet_sock_set_state socket state changes, which delimit each connection
+ *                            and name its peer address
+ *
+ * The socket address (skaddr) is the key shared by all four events. Timestamps are
+ * CLOCK_MONOTONIC nanoseconds (bpf_ktime_get_ns); tcp_trace.py maps them to Unix
+ * time. Output is one comma-separated line per event, tagged by its first field.
+ */
+
+tracepoint:tcp:tcp_probe
+/args.sport == $1/
+{
+    printf("probe,%llu,%llu,%llu,%u,%u,%u,%u,%u,%u,%u\n",
+        nsecs, (uint64)args.skaddr, args.sock_cookie, args.snd_cwnd, args.ssthresh,
+        args.srtt, (uint32)(args.snd_nxt - args.snd_una), args.snd_wnd, args.rcv_wnd,
+        args.data_len);
+}
+
+tracepoint:tcp:tcp_cong_state_set
+/args.sport == $1/
+{
+    printf("cong_state,%llu,%llu,%u\n", nsecs, (uint64)args.skaddr, args.cong_state);
+}
+
+tracepoint:tcp:tcp_retransmit_skb
+/args.sport == $1/
+{
+    printf("retransmit,%llu,%llu,%d\n", nsecs, (uint64)args.skaddr, args.state);
+}
+
+tracepoint:sock:inet_sock_set_state
+/args.protocol == 6 && args.sport == $1 && args.family == 2/
+{
+    printf("sock_state,%llu,%llu,%d>%d,%s:%u\n", nsecs, (uint64)args.skaddr,
+        args.oldstate, args.newstate, ntop(args.daddr), args.dport);
+}

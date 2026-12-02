@@ -15,7 +15,9 @@
 # handshake. Compression is disabled: the payloads are random, and the transferred
 # bytes must equal the file size. A single worker keeps all work of an instance in
 # one process, so its CPU time is accounted in one place. WebAdmin is disabled; the
-# whole configuration lives in this repository.
+# whole configuration lives in this repository. The error log level follows
+# QUIC_DEBUG: DEBUG with debugLevel 10 lets the lsquic debug log (quicLogLevel 5)
+# through, WARN with debugLevel 0 silences it.
 
 serverName                       starlink-cc-@LABEL@
 user                             nobody
@@ -31,7 +33,8 @@ indexFiles                       index.html
 disableWebAdmin                  1
 
 errorlog logs/error.log {
-  logLevel                       WARN
+  logLevel                       @LOG_LEVEL@
+  debugLevel                     @DEBUG_LEVEL@
   rollingSize                    100M
 }
 
@@ -55,6 +58,7 @@ tuning {
   quicEnable                     1
   quicShmDir                     /dev/shm
   quicCongestionCtrl             @QUIC_CC@
+  quicLogLevel                   5
 }
 
 fileAccessControl {

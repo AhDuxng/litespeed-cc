@@ -1,0 +1,14 @@
+# Compresses rotated OpenLiteSpeed logs (lsquic debug log under QUIC_DEBUG=1)
+# with zstd; triggered by log-compress.timer. Runs as the service account, which
+# owns the log directories, at idle I/O and low CPU priority so it does not compete
+# with the senders under measurement.
+
+[Unit]
+Description=Compress rotated OpenLiteSpeed logs
+
+[Service]
+Type=oneshot
+User=@SERVICE_USER@
+Nice=19
+IOSchedulingClass=idle
+ExecStart=/usr/bin/bash @CODE_DIR@/bin/compress_logs.sh @OLS_LOG_DIR@ 1

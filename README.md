@@ -88,6 +88,8 @@ tắc nghẽn (CCA) phía máy chủ × 2 kích thước tệp, tổng cộng 12
 | CPU client | CPU time của process curl lấy từ `wait4()` rusage (`cpu_pct`, 100 = 1 core). Chuỗi 1 Hz: CPU toàn máy, CPU của curl, nhiệt độ SoC. Cờ `vcgencmd get_throttled` trước và sau mỗi lượt | `runs.csv`, `cpu.csv` |
 | CPU server | `cpu.stat:usage_usec` của cgroup từng container, 1 Hz (100 = 1 vCPU), kèm `host_pct`, `softirq_pct`, `steal_pct` của host. Mỗi lượt lấy CPU của container trong cột `server` (HTTP/2 luôn là `ols-cubic`). Phần TCP chạy trong kernel (softirq) không được tính vào cgroup, nên phải xem thêm các cột của host | server `logs/cpu.csv` |
 | CCA của TCP | log mỗi lần đổi: `ts, phase_s, scheduled, previous, effective` | server `logs/tcp_cc.csv` |
+| cwnd TCP (kernel) | `tcp-trace.service` (bpftrace): `tcp_probe` theo từng ACK (`cwnd_segments`, `ssthresh`, `srtt_us`, `inflight_bytes`), chuyển trạng thái tắc nghẽn, gửi lại, trạng thái socket; mẫu `ss -tin` mỗi 100 ms (CUBIC/BBR: `bw`, `mrtt`, `pacing_gain`, `pacing_rate`). Mọi dòng có giờ Unix | server `logs/tcp/tcp_probe.csv`, `tcp_events.csv`, `tcp_ss.csv` |
+| cwnd QUIC (lsquic) | Log debug của lsquic khi `QUIC_DEBUG=1`: `sendctl` (cwnd, bytes in flight theo từng gói), `cubic` (cwnd, `last_max_cwnd`, `K`), `bbr` (mode, BW, target cwnd), `qlog`/`event`; khóa theo connection ID | server `logs/ols/<label>/error.log*` |
 | Trạng thái dish | gRPC `get_status` 1 Hz: latency/drop tới PoP, throughput, obstruction, SNR, alert | `dish.csv`, `dish.jsonl` |
 
 ## Cấu trúc
@@ -130,6 +132,21 @@ Sau khi đo xong, trả CCA của TCP về mặc định:
 
 Lưu ý: việc đổi CCA của TCP áp dụng cho mọi kết nối TCP mới trong network namespace của host
 (sshd, nginx:8443). Các container dùng mạng bridge riêng không bị ảnh hưởng.
+
+## Ghi sự kiện phía server
+
+- **TCP**: `tcp-trace.service` luôn chạy, chỉ bám cổng HTTP/2 (443). Chi phí vài micro giây mỗi
+  ACK, không đụng tới OLS.
+- **QUIC**: `QUIC_DEBUG=1` trong `server.conf` đặt `errorlog logLevel DEBUG`, `debugLevel 10`,
+  `quicLogLevel 5` (thiếu `debugLevel 10` thì lsquic không ghi gì). Khoảng 6 MB log mỗi lượt
+  2 MiB, ~150 MB mỗi lượt 50 MiB, xoay vòng mỗi 100 MB. Log được ghi bởi chính worker đang gửi
+  dữ liệu nên làm tăng CPU server và có thể giảm throughput của QUIC; đặt `QUIC_DEBUG=0` rồi
+  `setup.sh config services` để đo không bị nhiễu.
+- `log-compress.timer` chạy mỗi 5 phút, nén zstd (~16:1) các file log OLS đã xoay vòng và không
+  đổi trong 1 phút (`error.log.<ngày>.<n>` → `.zst`). Không động tới `error.log` đang ghi. Khi có
+  tải liên tục, log debug QUIC khoảng 4 GB/giờ → sau nén khoảng 0,25 GB/giờ. Đọc lại bằng
+  `zstdcat`.
+- `make fetch` kéo toàn bộ `logs/` (gồm `tcp/` và `ols/`) về `results/server/`.
 
 ## Kết quả (`results/<UTC>/`)
 

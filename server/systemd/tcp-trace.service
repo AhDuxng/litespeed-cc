@@ -1,0 +1,19 @@
+# Kernel trace of the HTTP/2 TCP sender (tcp_probe, congestion state,
+# retransmissions, socket states) plus 100 ms ss -tin samples, written as CSV to
+# logs/tcp/. bpftrace attaches to tracepoints, which requires root; the probes
+# fire only for the HTTP/2 port and add a few microseconds per ACK, far below
+# the per-ACK work of the stack itself.
+
+[Unit]
+Description=Trace the kernel TCP sender of the HTTP/2 listener
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/python3 @CODE_DIR@/bin/tcp_trace.py --port @TCP_PORT@ --script @CODE_DIR@/bin/tcp_trace.bt --out @LOG_DIR@/tcp --ss-interval 0.1
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
